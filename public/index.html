@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Participant</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <button class="listen" id="btnListen" data-listen="off" aria-live="polite">
+    <span class="dot"></span>
+    <span class="listen-text">
+      <span class="listen-title" id="listenTitle">NOT LISTENING</span>
+      <span class="listen-sub" id="listenSub">Click to start the panel and listen to the room</span>
+    </span>
+    <span class="meter" title="Input level"><span id="meterBar"></span></span>
+  </button>
+
+  <header class="status">
+    <div class="brand"><img src="splintercon.png" alt="Splintercon"><span>Splintercon · AI Participant</span></div>
+    <div class="state" id="state" data-state="idle" hidden></div>
+    <div id="signalWarn" class="warn" hidden>No input signal — check the device</div>
+    <div class="clock-wrap" title="Time spent listening to the room in this panel; pauses while not listening">Listening time <span class="clock" id="clock">00:00</span></div>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <main>
+    <section class="left">
+      <div class="panel-info" id="panelInfo"></div>
+      <div class="commands">
+        <button class="cmd" id="btnQuestion" disabled>❓ Ask a question</button>
+        <button class="cmd" id="btnComment" disabled>💬 Comment</button>
+      </div>
+
+      <div class="ask">
+        <div class="label">Ask the AI</div>
+        <div class="presets" id="presets"></div>
+        <textarea id="question" rows="2" placeholder="Type a question for the AI, or pick one above"></textarea>
+        <button class="cmd answer" id="btnAnswer" disabled>↩ Answer this</button>
+      </div>
+
+      <div class="controls">
+        <button class="stop" id="btnStop" disabled>■ Stop (Esc)</button>
+        <button class="approve" id="btnSpeak" hidden>▶ Speak</button>
+      </div>
+
+      <div class="response">
+        <div class="label">Current response <span id="respStatus"></span></div>
+        <div id="respText" class="resp-text"></div>
+      </div>
+
+      <details id="settings" open>
+        <summary>Panel &amp; settings <span class="hint">· saved automatically, applied to the next AI response</span></summary>
+        <div class="services" id="services">Loading configuration…</div>
+        <div class="grid">
+          <label>Panel title<input id="title" value="Splintercon panel"></label>
+          <label>Response language
+            <select id="language">
+              <option value="en|English">English</option>
+              <option value="ru|Russian">Russian</option>
+              <option value="|the language currently used in the discussion">Auto (same as the room)</option>
+            </select>
+          </label>
+          <label class="wide">Topic<textarea id="topic" rows="2"></textarea></label>
+          <label class="wide">Participants (names, roles — helps recognition)<textarea id="participants" rows="2"></textarea></label>
+          <label class="wide">Additional AI instructions<textarea id="instructions" rows="2"></textarea></label>
+          <label>Provider
+            <select id="provider"></select>
+          </label>
+          <label>Model<select id="model"></select></label>
+          <label>Voice<select id="voice"></select></label>
+          <label>Audio input<select id="inputDevice"><option value="">— click “Check input” —</option></select></label>
+          <label>Audio output<select id="outputDevice"><option value="">System default</option></select></label>
+          <label class="check"><input type="checkbox" id="approveMode"> Show text and wait for “Speak”</label>
+          <label class="check"><input type="checkbox" id="muteWhileSpeaking"> Mute input while the AI speaks (no mix-minus)</label>
+        </div>
+        <div class="row">
+          <button id="btnCheckInput">Check input</button>
+          <button id="btnTestPlayback">Test playback</button>
+        </div>
+      </details>
+
+      <div class="row end">
+        <button id="btnEnd" disabled>End panel</button>
+        <button id="btnExport">Download journal (Markdown)</button>
+      </div>
+      <div class="confirm" id="endConfirm" hidden>
+        <div class="confirm-text" id="endConfirmText"></div>
+        <div class="row">
+          <button class="primary" id="btnEndSave">Download journal and end</button>
+          <button id="btnEndNoSave">End without saving</button>
+          <button id="btnEndCancel">Cancel</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="label">Journal</div>
+      <ol id="journal"></ol>
+    </section>
+  </main>
+
+  <audio id="player"></audio>
+  <script src="app.js"></script>
+</body>
+</html>
