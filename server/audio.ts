@@ -63,17 +63,17 @@ export async function transcribe(audio: Buffer, mime: string, language?: string,
 }
 
 // ---------- TTS ----------
-/** Returns a fetch Response whose body is mp3 audio. */
-export async function synthesize(text: string, voice: string, language: string | undefined, signal: AbortSignal) {
+/** Returns a fetch Response whose body is mp3 audio, or raw PCM16 16 kHz mono for the avatar. */
+export async function synthesize(text: string, voice: string, language: string | undefined, signal: AbortSignal, format: "mp3" | "pcm" = "mp3") {
   const input = text.slice(0, 4096);
 
   if (audioProvider === "elevenlabs") {
     const voiceId = voice || (await listVoices())[0]?.id;
     if (!voiceId) throw new Error("No voices available in the ElevenLabs account");
-    const r = await fetch(`${EL_BASE}/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=mp3_44100_128`, {
+    const r = await fetch(`${EL_BASE}/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=${format === "pcm" ? "pcm_16000" : "mp3_44100_128"}`, {
       method: "POST",
       signal,
-      headers: { "xi-api-key": config.elevenlabsKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+      headers: { "xi-api-key": config.elevenlabsKey, "Content-Type": "application/json" },
       body: JSON.stringify({
         text: input,
         model_id: config.elTtsModel,
@@ -86,6 +86,7 @@ export async function synthesize(text: string, voice: string, language: string |
   }
 
   if (!openai) throw new Error("No key configured for speech synthesis");
+  if (format === "pcm") throw new Error("The video avatar needs ElevenLabs speech (OpenAI PCM is 24 kHz)");
   return openai.audio.speech.create(
     {
       model: config.ttsModel,

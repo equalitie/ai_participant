@@ -22,6 +22,13 @@ npm start              # http://localhost:3000, desktop Chrome
   the AI's history. A 45 s watchdog also stops speech.
 - *Show text and wait for "Speak"*: the operator approves each reply before it is spoken.
 - *Mute input while AI speaks*: fallback when the venue has no mix-minus (the journal marks the gap).
+- **Video avatar (optional, `SIMLI_API_KEY`)**: *Open Stage window* opens `stage.html` — a full-screen
+  talking head (Simli, fictional preset face) for the projector. Click inside it once to enable sound;
+  double-click toggles full screen. While it is live, speech is synthesized as PCM 16 kHz, sent to the
+  Stage window over a `BroadcastChannel` and played by the avatar with matching lips. If the Stage
+  window is closed or disconnected, speech plays from the dashboard as before. The Simli session stays
+  open while the window is open (billed per minute) and reconnects automatically.
+- Errors and playback events go to `logs/app.log` (no transcripts or AI text).
 - The journal lives in browser memory only; export with **Export Markdown**. Nothing is stored on the server.
 
 ## Code
@@ -33,7 +40,9 @@ npm start              # http://localhost:3000, desktop Chrome
 | `server/prompt.ts` | System prompt (spec §6) and bounded transcript context |
 | `server/llm.ts` | Streaming Claude (Messages API) and GPT (Responses API) |
 | `server/audio.ts` | STT / TTS adapters (OpenAI); replace here for another vendor |
+| `server/log.ts` | Operational log in `logs/app.log` |
 | `public/` | Dashboard (plain HTML/JS, no build step) |
+| `public/stage.*` | Stage window: Simli avatar over raw WebRTC (P2P), no SDK |
 
 ## Known limits
 

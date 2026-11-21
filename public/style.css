@@ -53,9 +53,11 @@ main { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(360px, 1f
 .left > * + * { margin-top: 14px; }
 
 .commands { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.cmd.turn { grid-column: 1 / -1; background: #1d3b2c; border-color: #2a6b47; }
 .cmd { font-size: 22px; font-weight: 700; padding: 26px 10px; background: #1c2a4a; border-color: #2c4a85; }
 .controls { display: flex; gap: 10px; flex-wrap: wrap; }
 .stop { background: var(--stop); border-color: var(--stop); font-weight: 700; font-size: 18px; padding: 14px 22px; }
+.intro { margin-left: auto; }
 .approve { background: var(--ok); border-color: var(--ok); font-weight: 700; font-size: 18px; }
 
 .label { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
@@ -99,3 +101,11 @@ summary { cursor: pointer; font-weight: 600; }
 .brand img { height: 32px; width: 32px; filter: invert(1); mix-blend-mode: screen; }
 
 summary .hint { font-weight: 400; color: var(--muted); font-size: 13px; }
+
+.stage-status { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.stage-status[data-live="1"] { color: #7ee2a8; border-color: #2a6b47; }
+.stage-status[data-live="warn"] { color: var(--warn); border-color: var(--warn); }
+.grid .avatar-check { grid-column: auto; }
+/* Waiting for approval must be impossible to miss. */
+.approve:not([hidden]) { font-size: 22px; padding: 14px 28px; animation: pulse-ring 1.2s ease-in-out infinite; }
+@keyframes pulse-ring { 0%, 100% { box-shadow: 0 0 0 0 rgba(48,164,108,.7); } 50% { box-shadow: 0 0 0 10px rgba(48,164,108,0); } }

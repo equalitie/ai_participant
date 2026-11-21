@@ -20,6 +20,7 @@
   <header class="status">
     <div class="brand"><img src="splintercon.png" alt="Splintercon"><span>Splintercon · AI Participant</span></div>
     <div class="state" id="state" data-state="idle" hidden></div>
+    <div id="stageStatus" class="stage-status" data-live="0" title="Video avatar (Stage window)">Avatar: off</div>
     <div id="signalWarn" class="warn" hidden>No input signal — check the device</div>
     <div class="clock-wrap" title="Time spent listening to the room in this panel; pauses while not listening">Listening time <span class="clock" id="clock">00:00</span></div>
   </header>
@@ -30,6 +31,7 @@
     <section class="left">
       <div class="panel-info" id="panelInfo"></div>
       <div class="commands">
+        <button class="cmd turn" id="btnTurn" disabled title="Answer what was just asked, or respond to the last speaker (hotkey: T)">🎙 Your turn</button>
         <button class="cmd" id="btnQuestion" disabled>❓ Ask a question</button>
         <button class="cmd" id="btnComment" disabled>💬 Comment</button>
       </div>
@@ -43,7 +45,8 @@
 
       <div class="controls">
         <button class="stop" id="btnStop" disabled>■ Stop (Esc)</button>
-        <button class="approve" id="btnSpeak" hidden>▶ Speak</button>
+        <button class="approve" id="btnSpeak" hidden>▶ Speak (approval needed)</button>
+        <button class="intro" id="btnIntro" title="The AI introduces itself to the room (English, or Russian if the response language is Russian)">👋 Play introduction</button>
       </div>
 
       <div class="response">
@@ -73,12 +76,43 @@
           <label>Voice<select id="voice"></select></label>
           <label>Audio input<select id="inputDevice"><option value="">— click “Check input” —</option></select></label>
           <label>Audio output<select id="outputDevice"><option value="">System default</option></select></label>
+          <label>Avatar face (Stage window)
+            <select id="avatarFace">
+              <option value="14c60d62-6ebf-424d-b626-1f4f91c33b04">Anna</option>
+              <option value="f735e62c-dce7-4c0b-8e85-1c7e21774c45">Sara</option>
+              <option value="084479bf-de7c-4df0-8d9c-5484193ecd27">Mei</option>
+              <option value="5a83913c-411b-4afd-8432-b7d685e2aee6">Claire</option>
+              <option value="a36d66df-a23d-4569-996b-d0e990019857">Lukas</option>
+              <option value="99767950-9d68-4783-a305-9118006d3363">Mateo</option>
+              <option value="3dcb9c78-8822-4e6e-913f-b629c602524a">Jordan</option>
+              <option value="c060fe44-9b14-43e8-b92c-83a0e230db11">Kate</option>
+              <option value="80459b57-2d66-4ca7-8682-59e1c649bc53">Elena</option>
+              <option value="a6d08e06-038a-4b32-84ae-b02e0f0f1140">Zahra</option>
+              <option value="9fcd5739-bf66-49a5-b525-d02d7f0bc2fc">Hank</option>
+              <option value="3bad681f-1b4a-4507-bc54-fbc675c191b7">Victor</option>
+              <option value="66d1f5af-9b9b-49e2-a97f-6f5f3d59a2d5">Tina</option>
+              <option value="8b1a04c8-b548-452f-bf7f-04907ea9720f">Lina</option>
+              <option value="03ce3ee8-db97-4150-a333-8f643d48fee9">Daniel</option>
+              <option value="99126e69-c224-404c-9aed-80805c1c9a94">Sophie</option>
+              <option value="c1cf7312-5b70-454b-a3c2-a0b0b7e32caf">Fred</option>
+              <option value="1d032d8b-0cff-4156-9f0d-f001f0738d9c">Margaret</option>
+              <option value="545fe1a4-2e42-4b11-81fc-fe0ac8aec4b7">Kenji (stylized)</option>
+              <option value="a0426978-2a35-48e1-b353-9afc7538054a">Nova (stylized)</option>
+              <option value="20cfe7d7-cfd7-43ee-9301-72a7c7056eaf">Ethan (stylized)</option>
+              <option value="d9c96b08-b2ca-48ef-b458-5c4471d9fe09">Professor Gearwright (stylized)</option>
+              <option value="fe23cfe4-7d21-48d9-96c1-54aa673b6003">Grace (stylized)</option>
+              <option value="f8df388d-761a-4f0c-bfbd-ff2f6277fbe3">Hana (stylized)</option>
+              <option value="8ef039c1-06d7-4ea7-b01c-6b620c755a92">Ruby (stylized)</option>
+            </select>
+          </label>
+          <label class="check avatar-check"><input type="checkbox" id="stageCaptions"> Captions on the Stage window</label>
           <label class="check"><input type="checkbox" id="approveMode"> Show text and wait for “Speak”</label>
           <label class="check"><input type="checkbox" id="muteWhileSpeaking"> Mute input while the AI speaks (no mix-minus)</label>
         </div>
         <div class="row">
           <button id="btnCheckInput">Check input</button>
           <button id="btnTestPlayback">Test playback</button>
+          <button id="btnOpenStage" title="Full-screen talking head for the projector. Drag it to the projector screen and click inside it once.">Open Stage window (video avatar)</button>
         </div>
       </details>
 

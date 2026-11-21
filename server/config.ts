@@ -29,6 +29,12 @@ export const config = {
     .split(",").map((x) => x.trim()).filter(Boolean)
     .map((x) => { const i = x.lastIndexOf(":"); return i > 0 ? { name: x.slice(0, i), id: x.slice(i + 1) } : { name: x, id: x }; }),
 
+  // Simli talking-head avatar (Stage window). Faces are fictional preset avatars.
+  simliKey: process.env.SIMLI_API_KEY ?? "",
+  simliFace: process.env.SIMLI_FACE_ID ?? "14c60d62-6ebf-424d-b626-1f4f91c33b04", // Anna
+  // A panel can be long and the avatar is mostly silent; the Stage window reconnects when a session ends.
+  simliMaxSession: Number(process.env.SIMLI_MAX_SESSION_S ?? 3600),
+
   // Bound on transcript text sent to the model (characters, newest kept).
   maxContextChars: Number(process.env.MAX_CONTEXT_CHARS ?? 120_000),
 };

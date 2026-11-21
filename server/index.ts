@@ -7,6 +7,7 @@ import { config, providerStatus, type Provider } from "./config.js";
 import { PROMPT_VERSION, systemPrompt, userContent, type RespondInput } from "./prompt.js";
 import { RefusalError, streamResponse } from "./llm.js";
 import { audioProvider, audioStatus, listVoices, synthesize, transcribe } from "./audio.js";
+import { logEvent, logFile } from "./log.js";
 
 const app = express();
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -43,11 +44,16 @@ app.get("/api/config", async (_req, res) => {
   const audio = audioStatus();
   let voices: { id: string; name: string }[] = [];
   let voicesError: string | null = null;
-  try { voices = await listVoices(); } catch (e) { voicesError = errMsg(e); }
+  try { voices = await listVoices(); } catch (e) { voicesError = errMsg(e, "voices"); }
   res.json({
     providers: providerStatus(),
     stt: audio.stt,
     tts: { ...audio.tts, voices, voicesError },
+    avatar: {
+      available: Boolean(config.simliKey) && audioProvider === "elevenlabs",
+      reason: !config.simliKey ? "SIMLI_API_KEY is not set on the server" : audioProvider !== "elevenlabs" ? "The video avatar needs ElevenLabs speech" : null,
+      defaultFace: config.simliFace,
+    },
     promptVersion: PROMPT_VERSION,
     authEnabled: Boolean(config.password),
   });
@@ -66,7 +72,7 @@ app.post(
       const text = await transcribe(req.body as Buffer, mime, language, prompt);
       res.json({ text });
     } catch (e) {
-      res.status(502).json({ error: errMsg(e), stage: "stt" });
+      res.status(502).json({ error: errMsg(e, "stt"), stage: "stt" });
     }
   },
 );
@@ -86,7 +92,7 @@ app.post("/api/respond", rateLimit(30), express.json({ limit: "2mb" }), async (r
   const prov = status[body.provider];
   if (!prov?.available) return res.status(400).json({ error: prov?.reason ?? "Unknown provider" });
   if (!prov.models.includes(body.model)) return res.status(400).json({ error: "Model is not in the allowlist" });
-  if (!["QUESTION", "COMMENT", "ANSWER"].includes(body.command)) return res.status(400).json({ error: "Unknown command" });
+  if (!["TURN", "QUESTION", "COMMENT", "ANSWER"].includes(body.command)) return res.status(400).json({ error: "Unknown command" });
   if (body.command === "ANSWER" && !body.question?.trim()) return res.status(400).json({ error: "Question is required" });
 
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
@@ -106,7 +112,8 @@ app.post("/api/respond", rateLimit(30), express.json({ limit: "2mb" }), async (r
     send({ type: "done", text });
   } catch (e) {
     if (!ac.signal.aborted) {
-      send({ type: "error", stage: "llm", error: e instanceof RefusalError ? e.message : errMsg(e) });
+      if (e instanceof RefusalError) logEvent("warn", "llm", e.message);
+      send({ type: "error", stage: "llm", error: e instanceof RefusalError ? e.message : errMsg(e, "llm") });
     }
   }
   res.end();
@@ -114,23 +121,70 @@ app.post("/api/respond", rateLimit(30), express.json({ limit: "2mb" }), async (r
 
 // --- TTS: returns mp3, streamed through. Client abort cancels upstream synthesis.
 app.post("/api/tts", rateLimit(30), express.json(), async (req, res) => {
-  const { text, voice, language } = req.body as { text: string; voice: string; language?: string };
+  const { text, voice, language, format } = req.body as { text: string; voice: string; language?: string; format?: string };
   if (!text?.trim()) return res.status(400).json({ error: "Empty text" });
+  const pcm = format === "pcm";
   const ac = new AbortController();
   res.on("close", () => ac.abort());
   try {
-    const audio = await synthesize(text, voice, language || undefined, ac.signal);
-    res.set("Content-Type", "audio/mpeg");
-    Readable.fromWeb(audio.body as any).on("error", () => res.end()).pipe(res);
+    const audio = await synthesize(text, voice, language || undefined, ac.signal, pcm ? "pcm" : "mp3");
+    res.set("Content-Type", pcm ? "application/octet-stream" : "audio/mpeg");
+    const t0 = Date.now();
+    let bytes = 0;
+    Readable.fromWeb(audio.body as any)
+      .on("data", (c: Buffer) => { bytes += c.length; })
+      .on("end", () => logEvent("info", "tts", `${pcm ? "pcm" : "mp3"} ${Math.round(bytes / 1024)} KB in ${((Date.now() - t0) / 1000).toFixed(1)}s`))
+      .on("error", (e) => { if (!ac.signal.aborted) errMsg(e, "tts-stream"); res.end(); })
+      .pipe(res);
   } catch (e) {
-    if (!ac.signal.aborted) res.status(502).json({ error: errMsg(e), stage: "tts" });
+    if (!ac.signal.aborted) res.status(502).json({ error: errMsg(e, "tts"), stage: "tts" });
   }
 });
 
-function errMsg(e: unknown) {
+// --- Simli avatar: short-lived session token for the Stage window. The API key stays here.
+const SIMLI_API = "https://api.simli.ai";
+app.post("/api/avatar/session", rateLimit(10), express.json(), async (req, res) => {
+  if (!config.simliKey) return res.status(503).json({ error: "SIMLI_API_KEY is not set on the server" });
+  const faceId = String(req.body?.faceId || config.simliFace);
+  if (!/^[0-9a-f-]{36}$/i.test(faceId)) return res.status(400).json({ error: "Invalid face id" });
+  const key = { "x-simli-api-key": config.simliKey };
+  try {
+    const [tokenRes, iceRes] = await Promise.all([
+      fetch(`${SIMLI_API}/compose/token`, {
+        method: "POST",
+        headers: { ...key, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          faceId,
+          handleSilence: true, // keeps the face alive between answers
+          maxSessionLength: config.simliMaxSession,
+          maxIdleTime: config.simliMaxSession,
+        }),
+      }),
+      fetch(`${SIMLI_API}/compose/ice`, { headers: key }),
+    ]);
+    if (!tokenRes.ok) throw new Error(`Simli token ${tokenRes.status}: ${(await tokenRes.text()).slice(0, 300)}`);
+    const { session_token, warnings } = (await tokenRes.json()) as { session_token: string; warnings?: string[] };
+    if (warnings?.length) logEvent("warn", "avatar", `Simli warnings: ${warnings.join("; ")}`);
+    const iceServers = iceRes.ok ? await iceRes.json() : [{ urls: ["stun:stun.l.google.com:19302"] }];
+    logEvent("info", "avatar", `session token issued, face ${faceId}`);
+    res.json({ session_token, iceServers });
+  } catch (e) {
+    res.status(502).json({ error: errMsg(e, "avatar") });
+  }
+});
+
+// Dashboard-side errors and playback events (browser has no file access).
+app.post("/api/log", rateLimit(120), express.json({ limit: "16kb" }), (req, res) => {
+  const { level, msg } = req.body as { level?: string; msg?: string };
+  const lv = level === "error" || level === "warn" ? level : "info";
+  if (msg) logEvent(lv, "browser", String(msg));
+  res.status(204).end();
+});
+
+function errMsg(e: unknown, source = "server") {
   // Never log or echo request content; only the provider's error message.
   const msg = e instanceof Error ? e.message : String(e);
-  console.error("[error]", msg);
+  logEvent("error", source, msg);
   return msg;
 }
 
@@ -138,5 +192,7 @@ app.listen(config.port, () => {
   console.log(`AI Participant: http://localhost:${config.port}`);
   if (!config.password) console.warn("WARNING: APP_PASSWORD is not set — the dashboard has no password (localhost only).");
   const s = providerStatus();
+  console.log(`Log file: ${logFile}`);
+  logEvent("info", "server", `started, speech: ${audioProvider}, video avatar: ${config.simliKey ? "on" : "off (no SIMLI_API_KEY)"}`);
   console.log(`Anthropic: ${s.anthropic.available ? "ok" : "no key"}, OpenAI: ${s.openai.available ? "ok" : "no key"}, speech: ${audioProvider}`);
 });

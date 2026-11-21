@@ -1,7 +1,8 @@
 "use strict";
 
 // ---------- Tuning ----------
-const VAD_THRESHOLD = 0.012;    // RMS above this counts as speech
+const VAD_THRESHOLD = 0.012;    // RMS above this counts as speech (for cutting on pauses)
+const KEEP_THRESHOLD = 0.004;   // a segment is sent to STT if its peak RMS reaches this (quiet trailing words count)
 const SILENCE_CUT_MS = 800;     // cut a segment after this much silence...
 const MIN_SEGMENT_MS = 3000;    // ...once the segment is at least this long
 const MAX_SEGMENT_MS = 25000;   // hard cut for long monologues
@@ -35,8 +36,9 @@ function setState(s) {
   $("state").hidden = !(s in STATE_LABELS); // shown only while the AI is busy
   const busy = current !== null || pendingApproval !== null;
   const live = s === "listening" || s === "paused";
-  for (const id of ["btnQuestion", "btnComment", "btnAnswer"]) $(id).disabled = !live || busy;
+  for (const id of ["btnTurn", "btnQuestion", "btnComment", "btnAnswer"]) $(id).disabled = !live || busy;
   $("btnStop").disabled = !busy;
+  $("btnIntro").disabled = busy;
   $("btnEnd").disabled = !recorder.active && !journal.length;
   $("btnSpeak").hidden = s !== "approval";
   renderListen();
@@ -82,8 +84,23 @@ function banner(msg) {
   $("banner").textContent = msg ?? "";
 }
 
+// ---------- Server log (logs/app.log) ----------
+// Sends only operational events and error messages, never transcripts or AI text.
+function report(level, msg) {
+  fetch("/api/log", {
+    method: "POST", keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ level, msg }),
+  }).catch(() => {});
+}
+window.addEventListener("error", (e) => report("error", `JS error: ${e.message} at ${e.filename}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => report("error", `Unhandled promise rejection: ${e.reason?.message ?? e.reason}`));
+
+const REPORT_LEVEL = { error: "error", cancel: "warn", gap: "warn" };
+
 // ---------- Journal ----------
 function log(kind, text, meta = {}) {
+  if (REPORT_LEVEL[kind]) report(REPORT_LEVEL[kind], `[journal ${kind}] ${text}`);
   const entry = { t: meta.t ?? nowIso(), kind, text, meta };
   const li = document.createElement("li");
   li.className = `k-${kind}` + (meta.pending ? " pending" : "");
@@ -136,7 +153,7 @@ function settings() {
   };
 }
 
-const PERSIST = ["title", "topic", "participants", "instructions", "language", "provider", "voice", "approveMode", "muteWhileSpeaking"];
+const PERSIST = ["title", "topic", "participants", "instructions", "language", "provider", "voice", "approveMode", "muteWhileSpeaking", "avatarFace", "stageCaptions"];
 function saveSettings() {
   try {
     const o = {};
@@ -200,7 +217,7 @@ function renderServices() {
 const recorder = {
   stream: null, ctx: null, analyser: null, timer: null,
   active: false, paused: false, suppressed: false, noSignal: false,
-  mr: null, segStart: 0, segStartIso: null, hadVoice: false, lastVoice: 0,
+  mr: null, segStart: 0, segStartIso: null, hadVoice: false, peak: 0, lastVoice: 0,
   lastSignal: 0, pending: new Set(), onSegmentDone: null,
 
   async open(deviceId) {
@@ -253,6 +270,7 @@ const recorder = {
 
     if (!this.active || this.paused || this.suppressed) return;
     if (!this.mr) this.startSegment();
+    if (level > this.peak) this.peak = level;
     if (level > VAD_THRESHOLD) { this.hadVoice = true; this.lastVoice = now; }
     const len = now - this.segStart;
     if ((len > MIN_SEGMENT_MS && this.hadVoice && now - this.lastVoice > SILENCE_CUT_MS) || len > MAX_SEGMENT_MS) {
@@ -266,12 +284,20 @@ const recorder = {
     const chunks = [];
     const segStartIso = nowIso();
     const hadVoiceRef = { v: false };
+    const segStartMs = Date.now();
+    mr._stopped = new Promise((res) => { mr._onStopped = res; });
     mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     mr.onstop = () => {
-      if (mr._discard || !hadVoiceRef.v) return; // silence-only segments are dropped (avoids STT hallucinations)
-      const blob = new Blob(chunks, { type: mr.mimeType });
-      const p = transcribeSegment(blob, segStartIso).finally(() => this.pending.delete(p));
-      this.pending.add(p);
+      const secs = ((Date.now() - segStartMs) / 1000).toFixed(1);
+      const peak = hadVoiceRef.peak ?? 0;
+      if (!mr._discard && peak >= KEEP_THRESHOLD) {
+        const blob = new Blob(chunks, { type: mr.mimeType });
+        const p = transcribeSegment(blob, segStartIso, `${secs}s/peak ${peak.toFixed(3)}`).finally(() => this.pending.delete(p));
+        this.pending.add(p);
+      } else if (!mr._discard) {
+        report("info", `stt: ${secs}s segment dropped (silence, peak ${peak.toFixed(4)})`);
+      }
+      mr._onStopped(); // silence-only segments are dropped above (avoids STT hallucinations)
     };
     mr.start();
     mr._hadVoice = hadVoiceRef;
@@ -279,26 +305,29 @@ const recorder = {
     this.segStart = Date.now();
     this.segStartIso = segStartIso;
     this.hadVoice = false;
+    this.peak = 0;
   },
 
-  /** Ends the current segment and sends it for transcription. */
+  /** Ends the current segment and sends it for transcription. Resolves once it is queued. */
   cut() {
-    this.stopSegment(false);
+    return this.stopSegment(false);
   },
 
   stopSegment(discard) {
     const mr = this.mr;
-    if (!mr) return;
+    if (!mr) return Promise.resolve();
     mr._hadVoice.v = this.hadVoice;
+    mr._hadVoice.peak = this.peak;
     mr._discard = discard;
     this.mr = null;
     if (mr.state !== "inactive") mr.stop();
+    return mr._stopped;
   },
 
   /** Cuts the current segment and waits until all segments are transcribed. */
   async flush() {
-    this.cut();
-    await new Promise((r) => setTimeout(r, 50)); // let onstop fire and register
+    // Wait for the recorder to hand over the last segment (it fires asynchronously), then for its transcript.
+    await Promise.race([this.cut(), new Promise((r) => setTimeout(r, 2000))]);
     const all = Promise.allSettled([...this.pending]);
     const timeout = new Promise((r) => setTimeout(() => r("timeout"), FLUSH_TIMEOUT_MS));
     return (await Promise.race([all, timeout])) === "timeout" ? "timeout" : "ok";
@@ -314,7 +343,8 @@ const recorder = {
   },
 };
 
-async function transcribeSegment(blob, t) {
+async function transcribeSegment(blob, t, secs = "?") {
+  const t0 = Date.now();
   const entry = log("transcript", "transcribing…", { t, pending: true });
   const s = settings();
   const prompt = [s.topic, s.participants].filter(Boolean).join(". ");
@@ -327,6 +357,7 @@ async function transcribeSegment(blob, t) {
       const r = await fetch(`/api/transcribe?${qs}`, { method: "POST", body: blob, headers: { "Content-Type": blob.type } });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error ?? r.statusText);
+      report("info", `stt: ${secs} segment, ${Math.round(blob.size / 1024)} KB -> ${data.text?.length ?? 0} chars in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
       if (data.text) updateEntry(entry, data.text, { pending: false, final: true });
       else removeEntry(entry);
       return;
@@ -367,6 +398,7 @@ async function checkInput() {
 }
 
 // ---------- Playback ----------
+let lastPlayback = { at: 0, of: 0 }; // position when the last playback finished, for the log
 async function playAudio(blob, id) {
   const player = $("player");
   const out = $("outputDevice").value;
@@ -375,7 +407,7 @@ async function playAudio(blob, id) {
   player.src = url;
   return new Promise((resolve, reject) => {
     const watchdog = setTimeout(() => { stopPlayback(); resolve("watchdog"); }, WATCHDOG_MS);
-    const done = (r) => { clearTimeout(watchdog); URL.revokeObjectURL(url); player.onended = player.onerror = player.onpause = null; resolve(r); };
+    const done = (r) => { lastPlayback = { at: player.currentTime, of: player.duration }; clearTimeout(watchdog); URL.revokeObjectURL(url); player.onended = player.onerror = player.onpause = null; resolve(r); };
     player.onended = () => done("ended");
     player.onpause = () => { if (!player.ended) done("stopped"); };
     player.onerror = () => { clearTimeout(watchdog); reject(new Error("Playback error")); };
@@ -385,27 +417,111 @@ async function playAudio(blob, id) {
 }
 
 function stopPlayback() {
+  if (stagePlayback) {
+    const sp = stagePlayback;
+    stagePlayback = null;
+    clearTimeout(sp.watchdog);
+    stageCh.postMessage({ type: "stop" });
+    sp.resolve("stopped");
+  }
   const p = $("player");
   p.pause();
   p.removeAttribute("src");
   p.load();
 }
 
-async function tts(text, signal) {
+async function tts(text, signal, language, format = "mp3") {
+  language ??= settings().languageCode;
   const r = await fetch("/api/tts", {
     method: "POST", signal,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, voice: $("voice").value, language: settings().languageCode }),
+    body: JSON.stringify({ text, voice: $("voice").value, language, format }),
   });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
   return r.blob();
 }
 
 async function testPlayback() {
-  const s = settings();
-  const phrase = s.languageCode === "en" ? "Sound check. This is the AI participant's voice." : "Проверка звука. Это голос ИИ-участника.";
-  try { await playAudio(await tts(phrase), "test"); }
+  const text = "This is Splintercon 2026 AI participant voice.";
+  const viaStage = stageReady();
+  try { await deliver(await tts(text, undefined, "en", viaStage ? "pcm" : "mp3"), "test", viaStage, text); }
   catch (e) { banner(`Playback test failed: ${e.message}`); }
+}
+
+// ---------- Stage window (video avatar) ----------
+// The Stage window (stage.html) shows the talking head and plays the voice in sync with the lips.
+// When it is live, speech goes there as PCM; otherwise it plays here as before.
+const stageCh = new BroadcastChannel("ai-participant-stage");
+let stage = { live: false, seen: 0, detail: "" };
+let stagePlayback = null; // { id, resolve, watchdog }
+
+function stageReady() { return stage.live && Date.now() - stage.seen < 5000; }
+
+function stageConfig() {
+  return { faceId: $("avatarFace").value, captions: $("stageCaptions").checked, sinkId: $("outputDevice").value };
+}
+
+function renderStage() {
+  const el = $("stageStatus");
+  const recent = Date.now() - stage.seen < 5000;
+  el.hidden = !cfg?.avatar?.available && !recent;
+  if (stageReady()) { el.dataset.live = "1"; el.textContent = "Avatar: live"; }
+  else if (recent) { el.dataset.live = "warn"; el.textContent = `Avatar: ${stage.detail || "connecting"}`; }
+  else { el.dataset.live = "0"; el.textContent = "Avatar: off"; }
+  el.title = recent ? stage.detail : "Video avatar: open the Stage window from Panel & settings";
+}
+
+stageCh.onmessage = (e) => {
+  const m = e.data;
+  if (m.type === "hello") stageCh.postMessage({ type: "config", config: stageConfig() });
+  else if (m.type === "status") {
+    const was = stageReady();
+    stage = { live: m.live, seen: Date.now(), detail: m.detail };
+    if (was && !stageReady()) report("warn", `Stage avatar not live: ${m.detail}`);
+    renderStage();
+  } else if (m.type === "done" && stagePlayback?.id === m.id) {
+    lastPlayback = { at: m.played ?? 0, of: m.of ?? 0 };
+    const p = stagePlayback;
+    stagePlayback = null;
+    clearTimeout(p.watchdog);
+    p.resolve(m.result);
+  }
+};
+setInterval(renderStage, 2000);
+
+function stagePlay(pcm, id, text) {
+  return new Promise((resolve) => {
+    stagePlayback = { id, resolve, watchdog: setTimeout(() => { stopPlayback(); resolve("watchdog"); }, WATCHDOG_MS) };
+    stageCh.postMessage({ type: "speak", id, pcm, text: $("stageCaptions").checked ? text : "" });
+  });
+}
+
+// PCM16 16 kHz mono -> WAV, so speech meant for the avatar can still play here if the Stage drops out.
+function pcmToWav(pcm) {
+  const h = new DataView(new ArrayBuffer(44));
+  const str = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); h.setUint32(4, 36 + pcm.byteLength, true); str(8, "WAVE"); str(12, "fmt ");
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, 16000, true);
+  h.setUint32(28, 32000, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); str(36, "data"); h.setUint32(40, pcm.byteLength, true);
+  return new Blob([h.buffer, pcm], { type: "audio/wav" });
+}
+
+/** Plays synthesized speech on the Stage avatar (PCM) or locally (mp3/wav). Resolves with the playback result. */
+async function deliver(blob, id, viaStage, text) {
+  if (!viaStage) return playAudio(blob, id);
+  const pcm = await blob.arrayBuffer();
+  const result = await stagePlay(pcm, id, text);
+  if (result !== "unavailable" && result !== "error") return result;
+  report("warn", `Stage avatar could not play (${result}); playing locally`);
+  return playAudio(pcmToWav(pcm), id);
+}
+
+$("btnOpenStage").onclick = () => {
+  if (!cfg?.avatar?.available) { banner(`Video avatar unavailable: ${cfg?.avatar?.reason ?? "configuration not loaded"}`); return; }
+  window.open("stage.html", "ai-participant-stage", "popup,width=1280,height=720");
+};
+for (const id of ["avatarFace", "stageCaptions", "outputDevice"]) {
+  $(id).addEventListener("change", () => stageCh.postMessage({ type: "config", config: stageConfig() }));
 }
 
 // ---------- Preset questions for "Answer" ----------
@@ -420,6 +536,8 @@ const PRESETS = [
   ["Counter-argument", "What is the strongest counter-argument to the main position discussed?"],
   ["Practical impact", "What are the practical implications of what was said for ordinary internet users?"],
   ["Next question", "What question should the panel address next?"],
+  ["Organisers' position", "Ask the organisers one pointed question: SplinterCon challenges censorship and is wary even of democratic digital sovereignty, yet its own code of conduct bans hate speech. Where is their line between free expression and harmful speech online? Is EU content removal under the DSA legitimate moderation or the same splintering they fight in Russia and Iran, and what principle tells the two apart?"],
+  ["Inside the walls?", "Ask the organisers one pointed question: the Breakout grants fund communication inside allow-listed national intranets and exclude routing out through international nodes. Does that accept the splinter as permanent, building better rooms inside the walls instead of breaking through them?"],
 ];
 
 function renderPresets() {
@@ -434,7 +552,33 @@ function renderPresets() {
 }
 
 // ---------- Commands ----------
-const COMMAND_LABELS = { QUESTION: "Question", COMMENT: "Comment", ANSWER: "Answer" };
+const COMMAND_LABELS = { TURN: "Your turn", QUESTION: "Question", COMMENT: "Comment", ANSWER: "Answer", INTRODUCTION: "Introduction" };
+
+const INTRO = {
+  en: "Hi, I'm the Splintercon 2026 AI participant. I'll be quietly listening to the whole panel. Yes, all of it. " +
+    "When the moderator asks, I can sum up the discussion, ask the question nobody dared to ask, " +
+    "point out where the arguments don't quite add up, or argue the other side just for fun. " +
+    "I don't drink coffee, I don't interrupt, and I promise to keep it short. Mostly.",
+  ru: "Привет, я ИИ-участник Splintercon 2026. Я буду тихо слушать всю панель. Да, целиком. " +
+    "Когда модератор попросит, я могу подвести итог, задать вопрос, который никто не решился задать, " +
+    "показать, где аргументы не сходятся, или поспорить просто ради интереса. " +
+    "Я не пью кофе, не перебиваю и обещаю говорить коротко. Почти всегда.",
+};
+
+// Speaks a fixed self-introduction through the normal speak path, so Stop/Esc and muting work.
+async function playIntroduction() {
+  if (current || pendingApproval) return;
+  const lang = settings().languageCode === "ru" ? "ru" : "en";
+  const text = INTRO[lang];
+  const id = crypto.randomUUID();
+  current = { id, ac: new AbortController(), command: "INTRODUCTION", text };
+  banner(null);
+  $("respText").textContent = text;
+  $("respStatus").textContent = "";
+  const aiEntry = log("ai", text, { command: "INTRODUCTION", delivered: false, provider: "fixed text", model: "—" });
+  current.aiEntry = aiEntry;
+  await speak(id, text, aiEntry, lang);
+}
 
 async function runCommand(command) {
   if (current || pendingApproval) return; // lock: one response at a time
@@ -451,7 +595,8 @@ async function runCommand(command) {
   // 1) Finish the in-progress segment so the latest speech is in context.
   setState("waiting");
   const flushed = await recorder.flush();
-  if (current?.id !== id) return;
+  report("info", `command ${command}: flush ${flushed}`);
+  if (current?.id !== id) { report("warn", `command ${command}: superseded during flush`); return; }
   if (flushed === "timeout") log("gap", "Transcription did not finish in time — the latest phrases may be missing from the context.");
 
   // 2) Freeze the context snapshot and ask the model.
@@ -482,6 +627,7 @@ async function runCommand(command) {
 
   // 3) Optional operator approval before speaking.
   if ($("approveMode").checked) {
+    report("info", `${command}: waiting for operator approval ("Show text and wait for Speak" is on)`);
     pendingApproval = { id, text, aiEntry, cmdEntry };
     const req = current;
     current = null;
@@ -493,13 +639,17 @@ async function runCommand(command) {
   await speak(id, text, aiEntry);
 }
 
-async function speak(id, text, aiEntry) {
+async function speak(id, text, aiEntry, language) {
   setState("synthesizing");
   let blob;
+  const viaStage = stageReady();
+  const t0 = Date.now();
+  report("info", `tts start ${aiEntry.meta.command}: ${text.length} chars, ${viaStage ? "avatar (pcm)" : "local (mp3)"}`);
   try {
-    blob = await tts(text, current.ac.signal);
+    blob = await tts(text, current.ac.signal, language, viaStage ? "pcm" : "mp3");
+    report("info", `tts done: ${Math.round(blob.size / 1024)} KB in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   } catch (e) {
-    if (current?.id !== id) return;
+    if (current?.id !== id) { report("warn", `tts aborted: ${e.message}`); return; }
     log("error", `[speech synthesis] ${e.message}. Response shown as text only.`);
     $("respStatus").textContent = "· text only (synthesis error)";
     aiEntry.meta.delivered = true; // shown on screen; moderator may read it out
@@ -507,7 +657,7 @@ async function speak(id, text, aiEntry) {
     finish(id, "text-only");
     return;
   }
-  if (current?.id !== id) return;
+  if (current?.id !== id) { report("warn", "speech dropped: response was superseded or stopped during synthesis"); return; }
 
   setState("speaking");
   if ($("muteWhileSpeaking").checked) {
@@ -515,9 +665,12 @@ async function speak(id, text, aiEntry) {
     log("gap", "Input muted while the AI speaks: room speech during this time is not captured.");
   }
   let result;
-  try { result = await playAudio(blob, id); }
+  try { result = await deliver(blob, id, viaStage, text); }
   catch (e) { result = "error"; log("error", `[playback] ${e.message}`); }
   recorder.suppress(false);
+  const { at, of } = lastPlayback;
+  report(result === "ended" ? "info" : "warn",
+    `playback ${aiEntry.meta.command}${viaStage ? " (avatar)" : ""}: ${result}, played ${at.toFixed(1)}s of ${isFinite(of) ? of.toFixed(1) : "?"}s, voice ${$("voice").value || "default"}`);
   if (current?.id !== id) return;
 
   if (result === "ended") {
@@ -699,6 +852,7 @@ window.addEventListener("online", () => {
 });
 
 // ---------- Wiring ----------
+$("btnTurn").onclick = () => runCommand("TURN");
 $("btnQuestion").onclick = () => runCommand("QUESTION");
 $("btnComment").onclick = () => runCommand("COMMENT");
 $("btnAnswer").onclick = () => runCommand("ANSWER");
@@ -712,13 +866,19 @@ $("btnEndCancel").onclick = () => { $("endConfirm").hidden = true; };
 $("btnExport").onclick = exportMarkdown;
 $("btnCheckInput").onclick = checkInput;
 $("btnTestPlayback").onclick = testPlayback;
+$("btnIntro").onclick = playIntroduction;
 $("inputDevice").onchange = () => recorder.stream && checkInput();
 $("provider").onchange = () => { fillModels(); renderServices(); saveSettings(); };
 for (const id of ["model", "voice"]) $(id).onchange = () => { renderServices(); saveSettings(); };
 for (const id of PERSIST) { $(id).addEventListener("change", saveSettings); $(id).addEventListener("input", saveSettings); }
 for (const id of ["title", "topic"]) $(id).addEventListener("input", renderPanelInfo);
 
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") stopAll(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") return stopAll();
+  // T = "Your turn", unless the operator is typing in a field.
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? "");
+  if (!typing && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "t" && !$("btnTurn").disabled) runCommand("TURN");
+});
 window.addEventListener("beforeunload", (e) => { if (journal.length) e.preventDefault(); });
 
 function isListening() { return recorder.active && !recorder.paused && !recorder.suppressed; }
