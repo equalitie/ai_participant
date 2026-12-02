@@ -188,9 +188,12 @@ function errMsg(e: unknown, source = "server") {
   return msg;
 }
 
-app.listen(config.port, () => {
+// Without a password the dashboard is reachable from this computer only (not from the venue Wi-Fi).
+// Set HOST=0.0.0.0 to open it to the network anyway.
+const host = process.env.HOST ?? (config.password ? "0.0.0.0" : "127.0.0.1");
+app.listen(config.port, host, () => {
   console.log(`AI Participant: http://localhost:${config.port}`);
-  if (!config.password) console.warn("WARNING: APP_PASSWORD is not set — the dashboard has no password (localhost only).");
+  if (!config.password) console.log(`No APP_PASSWORD: dashboard open without a password, listening on ${host} only.`);
   const s = providerStatus();
   console.log(`Log file: ${logFile}`);
   logEvent("info", "server", `started, speech: ${audioProvider}, video avatar: ${config.simliKey ? "on" : "off (no SIMLI_API_KEY)"}`);
