@@ -55,23 +55,29 @@ function renderListen() {
   } else if (recorder.paused) {
     mode = "off"; title = "NOT LISTENING"; sub = "Room audio is not being captured. Click to listen again";
   } else if (recorder.suppressed) {
-    mode = "auto"; title = "NOT LISTENING · AI SPEAKING"; sub = "Input is muted while the AI speaks and will resume automatically";
+    mode = "auto"; title = "NOT LISTENING · AI SPEAKING"; sub = "Click to interrupt the AI and listen to the room";
   } else if (recorder.noSignal) {
     mode = "nosignal"; title = "LISTENING · NO SIGNAL"; sub = "No sound on the input — check the mixer and cable";
   } else {
-    mode = "on"; title = "LISTENING TO THE ROOM"; sub = "Click to stop listening";
+    mode = "on"; title = "LISTENING TO THE ROOM"; sub = current ? "Click to interrupt the AI" : "Click to stop listening";
   }
   if (b.dataset.listen !== mode) b.dataset.listen = mode;
   if ($("listenTitle").textContent !== title) $("listenTitle").textContent = title;
   if ($("listenSub").textContent !== sub) $("listenSub").textContent = sub;
-  b.disabled = started && recorder.suppressed;
   document.title = (mode === "on" || mode === "nosignal" ? "● LISTENING" : "○ NOT LISTENING") + " — AI Participant";
 }
 
 async function toggleListen() {
   $("btnListen").blur(); // so Space/Enter can't toggle it by accident later
   if (!recorder.active) return startSession();
-  if (recorder.suppressed) return;
+  // While the AI is answering, the button interrupts it and makes sure we are listening.
+  if (current) {
+    stopAll();
+    if (recorder.paused) recorder.resume();
+    log("system", "AI interrupted by the operator. Listening to the room.");
+    setState(baseState());
+    return;
+  }
   if (recorder.paused) { recorder.resume(); log("system", "Listening to the room."); }
   else { recorder.pause(); log("system", "Not listening: room capture stopped."); }
   setState(current || pendingApproval ? state : baseState());

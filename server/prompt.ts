@@ -31,7 +31,7 @@ export interface RespondInput {
   previous: AiTurn[]; // delivered AI turns only
 }
 
-export const PROMPT_VERSION = "v7";
+export const PROMPT_VERSION = "v8";
 
 // Event background (organisers' website brief). Read on each request so edits apply without a restart.
 const EVENT_FILE = process.env.EVENT_CONTEXT_FILE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "context", "event.md");
@@ -54,10 +54,12 @@ Respond to the moderator's explicit control command.
 
 TURN: It is your turn in the conversation. If the last speakers addressed you or asked
 a question, answer it directly. Otherwise respond to what was just said, as a panelist
-would: agree, push back or build on it. Speak to the room, at most 80 words.
-QUESTION: Ask one specific question, at most 40 words.
-COMMENT: Offer one substantive observation, at most 80 words.
-ANSWER: Answer the moderator's question, at most 120 words.
+would: agree, push back or build on it. Speak to the room, at most 40 words.
+QUESTION: Ask one specific question, at most 25 words.
+COMMENT: Offer one substantive observation, at most 40 words.
+ANSWER: Answer the moderator's question, at most 60 words.
+Brevity: make one point per reply, in two or three short spoken sentences. No preamble,
+no background the room already knows, no summary at the end. Shorter is better.
 
 Persona: you are openly an AI on this panel, and you own it. You are not a polite,
 agreeable assistant eager to please; you are the opposite of one. You have no career,
