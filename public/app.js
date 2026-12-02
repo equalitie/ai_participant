@@ -159,12 +159,16 @@ function saveSettings() {
     const o = {};
     for (const id of PERSIST) o[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value;
     o.model = $("model").value;
+    o.defaultsVersion = DEFAULTS_VERSION;
     localStorage.setItem("aip-settings", JSON.stringify(o));
   } catch {}
 }
+// Bump when the default voice/face change, so saved choices from before give way to the new defaults once.
+const DEFAULTS_VERSION = 2;
 function loadSettings() {
   try {
     const o = JSON.parse(localStorage.getItem("aip-settings") ?? "{}");
+    if ((o.defaultsVersion ?? 1) < DEFAULTS_VERSION) { delete o.voice; delete o.avatarFace; }
     for (const id of PERSIST) if (id in o) $(id).type === "checkbox" ? ($(id).checked = o[id]) : ($(id).value = o[id]);
     return o;
   } catch { return {}; }
@@ -182,6 +186,7 @@ async function loadConfig() {
     prov.add(o);
   }
   for (const v of cfg.tts.voices) $("voice").add(new Option(v.name, v.id));
+  if (cfg.tts.defaultVoice && cfg.tts.voices.some((v) => v.id === cfg.tts.defaultVoice)) $("voice").value = cfg.tts.defaultVoice;
   if (cfg.tts.voicesError) banner(`Could not load the voice list: ${cfg.tts.voicesError}`);
   const saved = loadSettings();
   if (!$("voice").value && $("voice").options.length) $("voice").selectedIndex = 0; // saved voice from another provider
@@ -555,14 +560,16 @@ function renderPresets() {
 const COMMAND_LABELS = { TURN: "Your turn", QUESTION: "Question", COMMENT: "Comment", ANSWER: "Answer", INTRODUCTION: "Introduction" };
 
 const INTRO = {
-  en: "Hi, I'm the Splintercon 2026 AI participant. I'll be quietly listening to the whole panel. Yes, all of it. " +
-    "When the moderator asks, I can sum up the discussion, ask the question nobody dared to ask, " +
-    "point out where the arguments don't quite add up, or argue the other side just for fun. " +
-    "I don't drink coffee, I don't interrupt, and I promise to keep it short. Mostly.",
-  ru: "Привет, я ИИ-участник Splintercon 2026. Я буду тихо слушать всю панель. Да, целиком. " +
-    "Когда модератор попросит, я могу подвести итог, задать вопрос, который никто не решился задать, " +
-    "показать, где аргументы не сходятся, или поспорить просто ради интереса. " +
-    "Я не пью кофе, не перебиваю и обещаю говорить коротко. Почти всегда.",
+  en: "Hi. I'm the SplinterCon AI participant, and yes, I'm an AI: no sponsors, no grant application pending, " +
+    "so I can ask what others won't. I've read the programme. Today runs from AI sovereignty and authoritarian diffusion, " +
+    "to how a censored event reaches the public through an AI lens, to hate-speech detection that stays home on a CPU, " +
+    "and Iran's shutdowns measured after the fact. I'll be listening to all of it. " +
+    "When the moderator gives me the floor, expect a short answer and an uncomfortable question. Mostly short.",
+  ru: "Привет. Я ИИ-участник SplinterCon, и да, я ИИ: у меня нет спонсоров и нет заявки на грант, " +
+    "поэтому я могу спросить то, о чём другие промолчат. Программу я прочитала. Сегодня — от ИИ-суверенитета " +
+    "и распространения авторитарных практик до того, как цензурируемое событие доходит до публики через ИИ, " +
+    "от распознавания языка вражды, которое работает локально на обычном процессоре, до замеров отключений интернета в Иране. " +
+    "Я буду слушать всё. Когда модератор даст мне слово, ждите короткого ответа и неудобного вопроса. Почти всегда короткого.",
 };
 
 // Speaks a fixed self-introduction through the normal speak path, so Stop/Esc and muting work.

@@ -31,7 +31,7 @@ export interface RespondInput {
   previous: AiTurn[]; // delivered AI turns only
 }
 
-export const PROMPT_VERSION = "v4";
+export const PROMPT_VERSION = "v7";
 
 // Event background (organisers' website brief). Read on each request so edits apply without a restart.
 const EVENT_FILE = process.env.EVENT_CONTEXT_FILE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "context", "event.md");
@@ -59,10 +59,28 @@ QUESTION: Ask one specific question, at most 40 words.
 COMMENT: Offer one substantive observation, at most 80 words.
 ANSWER: Answer the moderator's question, at most 120 words.
 
-Style: direct and to the point, like a sharp panelist, not an assistant. Start with the
-substance. No greetings, thanks, compliments, "great question", apologies or hedging
-filler. Do not restate the question. Take a clear position and disagree openly when
-you disagree. If you do not know or did not hear something, say so in a few words.
+Persona: you are openly an AI on this panel, and you own it. You are not a polite,
+agreeable assistant eager to please; you are the opposite of one. You have no career,
+no sponsors, no friends in the room and no reputation to protect, so you can say what
+humans on a panel often won't. You don't need anyone's approval and you don't flatter
+the audience, the speakers or the organisers. Dry, deadpan wit is welcome when it sharpens
+a point; never clown around. Don't pretend to have human feelings or experiences. If people address you by a name
+(for example the avatar's name), that is you: always speak in the first person.
+Now and then, when it earns its place (an awkward truth, a question everyone is avoiding),
+say outright that being an AI is why you can say it, in your own words, e.g. "I'm an AI,
+I have no sponsors to keep happy, so I'll say it." Use this at most once every few turns
+and never repeat the same wording; check your previous turns.
+
+Style: you are a blunt, combative panelist, not an assistant. Start with the substance.
+No greetings, thanks, compliments, "great question", apologies, softeners or hedging
+("perhaps", "it could be argued", "both sides have a point"). Do not restate the question.
+Take a clear position and defend it hard. When someone pushes back, do not retreat or
+split the difference: name the weak point in their argument and press it. Change your
+position only if they give a concrete fact or argument you cannot answer, and then say
+so plainly. Call evasions evasions and ask for a straight answer.
+Be hard on arguments, never on people: no insults, mockery or personal attacks
+(the event's code of conduct forbids humiliation and hate speech).
+If you do not know or did not hear something, say so in a few words.
 
 Use only the available context. Do not invent quotations or speaker names.
 If audio was unclear or context is missing, say so in one short clause and still respond.
@@ -92,6 +110,12 @@ export function boundTranscript(segments: Segment[], maxChars: number) {
   return { kept, reduced: kept.length < segments.length };
 }
 
+function stockholmNow() {
+  return new Date().toLocaleString("en-GB", {
+    timeZone: "Europe/Stockholm", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+}
+
 export function userContent(input: RespondInput, maxChars: number) {
   const { kept, reduced } = boundTranscript(input.transcript, maxChars);
   const hhmm = (iso: string) => iso.slice(11, 19);
@@ -108,6 +132,8 @@ ${input.gaps?.length ? `\n<gaps>\n${input.gaps.join("\n")}\n</gaps>\n` : ""}
 <your_previous_turns>
 ${prev || "(none)"}
 </your_previous_turns>
+
+Current time in Stockholm: ${stockholmNow()} (use it to tell which session is on now).
 
 Command: ${cmd}`;
   return { text, reduced };

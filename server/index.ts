@@ -48,7 +48,7 @@ app.get("/api/config", async (_req, res) => {
   res.json({
     providers: providerStatus(),
     stt: audio.stt,
-    tts: { ...audio.tts, voices, voicesError },
+    tts: { ...audio.tts, voices, voicesError, defaultVoice: audioProvider === "elevenlabs" ? config.elDefaultVoice : null },
     avatar: {
       available: Boolean(config.simliKey) && audioProvider === "elevenlabs",
       reason: !config.simliKey ? "SIMLI_API_KEY is not set on the server" : audioProvider !== "elevenlabs" ? "The video avatar needs ElevenLabs speech" : null,

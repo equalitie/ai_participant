@@ -68,7 +68,7 @@ export async function synthesize(text: string, voice: string, language: string |
   const input = text.slice(0, 4096);
 
   if (audioProvider === "elevenlabs") {
-    const voiceId = voice || (await listVoices())[0]?.id;
+    const voiceId = voice || config.elDefaultVoice || (await listVoices())[0]?.id;
     if (!voiceId) throw new Error("No voices available in the ElevenLabs account");
     const r = await fetch(`${EL_BASE}/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=${format === "pcm" ? "pcm_16000" : "mp3_44100_128"}`, {
       method: "POST",

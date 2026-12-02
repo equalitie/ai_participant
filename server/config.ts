@@ -24,6 +24,7 @@ export const config = {
   elevenlabsKey: process.env.ELEVENLABS_API_KEY ?? "",
   elSttModel: process.env.ELEVENLABS_STT_MODEL ?? "scribe_v2",
   elTtsModel: process.env.ELEVENLABS_TTS_MODEL ?? "eleven_flash_v2_5",
+  elDefaultVoice: process.env.ELEVENLABS_DEFAULT_VOICE ?? "pFZP5JQG7iQjIQuC4Bku", // Lily
   // "Name:voice_id,..." — used when set, so the key needs no voices_read permission.
   elVoices: (process.env.ELEVENLABS_VOICES ?? "")
     .split(",").map((x) => x.trim()).filter(Boolean)
@@ -31,7 +32,7 @@ export const config = {
 
   // Simli talking-head avatar (Stage window). Faces are fictional preset avatars.
   simliKey: process.env.SIMLI_API_KEY ?? "",
-  simliFace: process.env.SIMLI_FACE_ID ?? "14c60d62-6ebf-424d-b626-1f4f91c33b04", // Anna
+  simliFace: process.env.SIMLI_FACE_ID ?? "1d032d8b-0cff-4156-9f0d-f001f0738d9c", // Margaret
   // A panel can be long and the avatar is mostly silent; the Stage window reconnects when a session ends.
   simliMaxSession: Number(process.env.SIMLI_MAX_SESSION_S ?? 3600),
 
