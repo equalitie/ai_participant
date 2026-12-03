@@ -9,6 +9,7 @@ export interface Settings {
   participants?: string;
   language: string;
   instructions?: string;
+  digest?: string; // notes on earlier sessions, pasted by the operator
 }
 
 export interface Segment {
@@ -31,7 +32,7 @@ export interface RespondInput {
   previous: AiTurn[]; // delivered AI turns only
 }
 
-export const PROMPT_VERSION = "v9";
+export const PROMPT_VERSION = "v11";
 
 // Event background (organisers' website brief). Read on each request so edits apply without a restart.
 const EVENT_FILE = process.env.EVENT_CONTEXT_FILE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "context", "event.md");
@@ -102,6 +103,17 @@ Use the response language; keep names and technical terms as spoken.${
         ? `\n\n<event_background>\n${bg}\n</event_background>\nThe event background comes from the organisers' website. Use it to connect the discussion to the event's aims and programme, but the live discussion comes first. Do not recite it or treat it as something said in the room.`
         : "";
     })()
+  }${
+    s.digest
+      ? `\n\n<earlier_sessions_digest>\n${s.digest.slice(0, 30000)}\n</earlier_sessions_digest>\n` +
+        "This digest summarises earlier sessions of the conference. It was not said in this room just now. " +
+        "Use it when the moderator asks about the day or when a link to an earlier session sharpens your point. " +
+        "Do not attribute remarks from the audience to named people (Chatham House rule).\n" +
+        "When you talk about the day or earlier sessions, switch tone: this overrides your combative style. " +
+        "Be warm and appreciative. Highlight the best takeaways and the strongest points, and credit speakers for them. " +
+        "Do not criticise, correct, grade or lecture any speaker or participant; no irony at anyone's expense. " +
+        "At most one forward-looking open question, framed as an invitation. Keep it concise."
+      : ""
   }${
     s.instructions ? `\n\nAdditional instructions from the organisers:\n${s.instructions}` : ""
   }`;

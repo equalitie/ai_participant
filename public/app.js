@@ -154,12 +154,13 @@ function settings() {
     topic: $("topic").value.trim(),
     participants: $("participants").value.trim(),
     instructions: $("instructions").value.trim(),
+    digest: $("digest").value.trim(),
     language: name,
     languageCode: code,
   };
 }
 
-const PERSIST = ["title", "topic", "participants", "instructions", "language", "provider", "voice", "approveMode", "muteWhileSpeaking", "avatarFace", "stageCaptions"];
+const PERSIST = ["title", "topic", "participants", "instructions", "digest", "language", "provider", "voice", "approveMode", "muteWhileSpeaking", "avatarFace", "stageCaptions"];
 function saveSettings() {
   try {
     const o = {};
@@ -551,6 +552,7 @@ const PRESETS = [
   ["Counter-argument", "What is the strongest counter-argument to the main position discussed?"],
   ["Practical impact", "What are the practical implications of what was said for ordinary internet users?"],
   ["Next question", "What question should the panel address next?"],
+  ["Day in review", "Looking back at today's sessions: what were the best takeaways and the strongest points, and what idea should we carry into tomorrow?"],
   ["Organisers' position", "Ask the organisers one pointed question: SplinterCon challenges censorship and is wary even of democratic digital sovereignty, yet its own code of conduct bans hate speech. Where is their line between free expression and harmful speech online? Is EU content removal under the DSA legitimate moderation or the same splintering they fight in Russia and Iran, and what principle tells the two apart?"],
   ["Inside the walls?", "Ask the organisers one pointed question: the Breakout grants fund communication inside allow-listed national intranets and exclude routing out through international nodes. Does that accept the splinter as permanent, building better rooms inside the walls instead of breaking through them?"],
 ];
