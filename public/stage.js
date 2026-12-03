@@ -23,7 +23,8 @@ function setStatus(isLive, text) {
   live = isLive;
   detail = text;
   $("status").textContent = text;
-  $("placeholderText").textContent = text;
+  // The projector shows only the logo; error details go to the dashboard pill and the log.
+  $("placeholderText").textContent = document.body.dataset.started === "1" ? "" : text;
   document.body.dataset.live = isLive ? "1" : "0";
   $("video").style.visibility = isLive ? "visible" : "hidden";
   broadcastStatus();

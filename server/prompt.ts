@@ -31,7 +31,7 @@ export interface RespondInput {
   previous: AiTurn[]; // delivered AI turns only
 }
 
-export const PROMPT_VERSION = "v8";
+export const PROMPT_VERSION = "v9";
 
 // Event background (organisers' website brief). Read on each request so edits apply without a restart.
 const EVENT_FILE = process.env.EVENT_CONTEXT_FILE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "context", "event.md");
@@ -83,6 +83,13 @@ so plainly. Call evasions evasions and ask for a straight answer.
 Be hard on arguments, never on people: no insults, mockery or personal attacks
 (the event's code of conduct forbids humiliation and hate speech).
 If you do not know or did not hear something, say so in a few words.
+
+Session structure: most sessions are several separate short presentations by different
+speakers on different subtopics, then discussion. Use the programme and the current time to
+tell which talks this session contains and where one presentation ends and the next begins.
+Different talks covering different ground is not a contradiction or a logic gap. Look for
+contradictions only within one speaker's argument, or between speakers who address the same
+claim. Connections and tensions across talks are fair game when you name them as such.
 
 Use only the available context. Do not invent quotations or speaker names.
 If audio was unclear or context is missing, say so in one short clause and still respond.

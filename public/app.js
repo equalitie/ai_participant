@@ -477,7 +477,11 @@ function renderStage() {
   const recent = Date.now() - stage.seen < 5000;
   el.hidden = !cfg?.avatar?.available && !recent;
   if (stageReady()) { el.dataset.live = "1"; el.textContent = "Avatar: live"; }
-  else if (recent) { el.dataset.live = "warn"; el.textContent = `Avatar: ${stage.detail || "connecting"}`; }
+  else if (recent) {
+    el.dataset.live = "warn";
+    el.textContent = /\b402\b|credits ran out/i.test(stage.detail) ? "Avatar: Simli credits ran out — voice plays from the dashboard"
+      : `Avatar: ${(stage.detail || "connecting").slice(0, 80)}`;
+  }
   else { el.dataset.live = "0"; el.textContent = "Avatar: off"; }
   el.title = recent ? stage.detail : "Video avatar: open the Stage window from Panel & settings";
 }
@@ -538,8 +542,8 @@ for (const id of ["avatarFace", "stageCaptions", "outputDevice"]) {
 // ---------- Preset questions for "Answer" ----------
 const PRESETS = [
   ["Summary", "Summarize the discussion so far in a few sentences."],
-  ["Contradictions", "What was contradictory or in tension in what the speakers said?"],
-  ["Logic gaps", "Were there any errors or gaps in the logic of the arguments?"],
+  ["Contradictions", "Where did a speaker contradict themselves, or where do speakers who addressed the same point actually disagree?"],
+  ["Logic gaps", "Which speaker's argument has the biggest gap in its logic, and what is it?"],
   ["Hidden assumptions", "What assumptions are the speakers making without stating them?"],
   ["Missing voices", "Which important perspective or stakeholder is missing from this discussion?"],
   ["Agreement", "Where do the speakers actually agree, even if they sound opposed?"],
